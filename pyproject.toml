@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audio-embedder"
+version = "0.1.0"
+description = "Floating X11 lecture audio-to-notes utility with PipeWire capture and faster-whisper"
+readme = "docs/SPEC.md"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.7.0",
+    "faster-whisper>=1.1.0",
+    "numpy>=1.26.0",
+    "nvidia-cublas-cu12>=12.0.0",
+    "nvidia-cudnn-cu12>=9.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+audio-embedder = "audio_embedder.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
