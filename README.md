@@ -15,7 +15,7 @@ Audio Embedder was built to make reviewing recorded lectures and study sessions 
   - **Live mode**: Uses RMS silence detection to split audio into `2.5s–7.5s` chunks and streams timestamped lines as the lecture runs (`distil-small.en`).
   - **Batch mode**: Records the full session first and transcribes the complete `.wav` file afterward (`distil-medium.en`).
 - **Manual Vector Indexing & Search**: Chunks timestamped transcripts with line overlap, generates embeddings on the CPU, and stores them in `./embeds/lancedb`.
-- **Incremental SHA-256 Change Detection**: Tracks a SHA-256 hash for every transcript in `./embeds/manifest.json` so re-indexing skips unchanged files, updates modified ones, and removes deleted files from LanceDB.
+- **SHA-256 Change Detection**: Tracks a SHA-256 hash for every transcript in `./embeds/manifest.json` so re-indexing skips unchanged files, updates modified ones, and removes deleted files from LanceDB.
 - **CLI Subcommands**: Supports `audio-embedder index` and `audio-embedder search "<query>"` for running indexing and retrieval directly from the terminal.
 
 ## Tech Stack
