@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QComboBox,
     QFrame,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QTabWidget,
     QVBoxLayout,
@@ -28,10 +30,11 @@ from PySide6.QtWidgets import (
 from audio_embedder.audio.capture import AudioSink
 from audio_embedder.config import CaptureMode
 from audio_embedder.controller import SessionController
+from audio_embedder.rag.store import IndexStatus, IndexSummary, SearchResult
 
 
 class WorkspaceWindow(QMainWindow):
-    """Expanded full-screen-capable dashboard with Speech-to-Text + RAG/LLM placeholders."""
+    """Expanded full-screen-capable dashboard with Speech-to-Text + LanceDB search."""
 
     collapse_requested = Signal()
     close_requested = Signal()
@@ -67,6 +70,11 @@ class WorkspaceWindow(QMainWindow):
         self.controller.library_updated.connect(self.refresh_library)
         self.controller.sinks_updated.connect(self._on_sinks_updated)
         self.controller.status_message.connect(self._status_lbl.setText)
+        self.controller.index_status_updated.connect(self._on_index_status_updated)
+        self.controller.index_finished.connect(self._on_index_finished)
+        self.controller.index_failed.connect(self._on_index_failed)
+        self.controller.search_finished.connect(self._on_search_finished)
+        self.controller.search_failed.connect(self._on_search_failed)
 
         self.refresh_library()
         self.controller.refresh_sinks()
@@ -232,11 +240,11 @@ class WorkspaceWindow(QMainWindow):
         header.addWidget(self._preview_title)
         header.addStretch(1)
 
-        open_rec_btn = QPushButton("Open ./recordings")
+        open_rec_btn = QPushButton("Open recordings")
         open_rec_btn.clicked.connect(lambda: self._open_dir(self.controller.config.recordings_dir))
         header.addWidget(open_rec_btn)
 
-        open_txt_btn = QPushButton("Open ./transcripts")
+        open_txt_btn = QPushButton("Open transcripts")
         open_txt_btn.clicked.connect(lambda: self._open_dir(self.controller.config.transcripts_dir))
         header.addWidget(open_txt_btn)
         layout.addLayout(header)
@@ -291,21 +299,32 @@ class WorkspaceWindow(QMainWindow):
         layout.addWidget(hdr)
 
         info = QLabel(
-            "Manual indexing via fastembed (BAAI/bge-small-en-v1.5) → DB.\n"
+            "Indexing via (BAAI/bge-small-en-v1.5) → Db\n"
         )
         info.setObjectName("MutedLabel")
         info.setWordWrap(True)
         layout.addWidget(info)
 
         row = QHBoxLayout()
-        self._embeds_status_lbl = QLabel("Status: Not indexed yet (ready for Phase 5)")
+        self._embeds_status_lbl = QLabel("Status: Checking...")
         self._embeds_status_lbl.setObjectName("MutedLabel")
+        self._embeds_status_lbl.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         row.addWidget(self._embeds_status_lbl, stretch=1)
 
-        self._index_btn = QPushButton("Index Transcripts Now")
-        self._index_btn.clicked.connect(self._on_index_stub_clicked)
+        self._index_btn_label = "Index Transcripts"
+        self._index_btn = QPushButton(self._index_btn_label)
+        self._index_btn.setObjectName("PrimaryBtn")
+        self._index_btn.setMinimumWidth(self._index_btn.sizeHint().width() + 8)
+        self._index_btn.clicked.connect(self._on_index_clicked)
         row.addWidget(self._index_btn)
         layout.addLayout(row)
+
+        self._open_embeds_btn = QPushButton("Open embeddings")
+        self._open_embeds_btn.setEnabled(False)
+        self._open_embeds_btn.clicked.connect(lambda: self._open_dir(self.controller.config.embeds_dir))
+        row.addWidget(self._open_embeds_btn)
 
         return card
 
@@ -316,13 +335,20 @@ class WorkspaceWindow(QMainWindow):
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(8)
 
+        hdr_row = QHBoxLayout()
         hdr = QLabel("Ask Notes (Vector Search)")
         hdr.setObjectName("SectionTitle")
-        layout.addWidget(hdr)
+        hdr_row.addWidget(hdr)
+        hdr_row.addStretch(1)
+
+        self._copy_results_btn = QPushButton("Copy Results")
+        self._copy_results_btn.setEnabled(False)
+        self._copy_results_btn.clicked.connect(self._copy_search_results)
+        hdr_row.addWidget(self._copy_results_btn)
+        layout.addLayout(hdr_row)
 
         hint = QLabel(
-            "UI placeholder ready for Phase 5/6. Searches ./embeds/lancedb locally on CPU "
-            "(0 MB GPU VRAM) and renders matching transcript chunks with timestamps — no Ollama/LLM needed."
+            "Searches DB locally"
         )
         hint.setObjectName("MutedLabel")
         hint.setWordWrap(True)
@@ -331,6 +357,7 @@ class WorkspaceWindow(QMainWindow):
         ask_row = QHBoxLayout()
         self._question_input = QLineEdit()
         self._question_input.setPlaceholderText("Search your lecture notes by topic or question...")
+        self._question_input.returnPressed.connect(self._on_search_clicked)
         ask_row.addWidget(self._question_input, stretch=1)
 
         self._topk_combo = QComboBox()
@@ -342,14 +369,15 @@ class WorkspaceWindow(QMainWindow):
 
         self._ask_btn = QPushButton("Search Notes")
         self._ask_btn.setObjectName("PrimaryBtn")
-        self._ask_btn.clicked.connect(self._on_ask_stub_clicked)
+        self._ask_btn.setMinimumWidth(self._ask_btn.sizeHint().width() + 8)
+        self._ask_btn.clicked.connect(self._on_search_clicked)
         ask_row.addWidget(self._ask_btn)
         layout.addLayout(ask_row)
 
         self._answer_view = QPlainTextEdit()
         self._answer_view.setReadOnly(True)
         self._answer_view.setPlaceholderText(
-            "Matching chunks with [transcript.txt @ HH:MM:SS] timestamps will appear here once wired..."
+            "Run 'Index Transcripts Now' once, then search your notes here..."
         )
         layout.addWidget(self._answer_view, stretch=1)
 
@@ -357,8 +385,11 @@ class WorkspaceWindow(QMainWindow):
 
     def _build_footer(self) -> QWidget:
         row = QHBoxLayout()
-        self._status_lbl = QLabel("Ready — choose Live or Batch mode and click Start Recording.")
+        self._status_lbl = QLabel("Ready — choose mode and click Start Recording.")
         self._status_lbl.setObjectName("MutedLabel")
+        self._status_lbl.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         row.addWidget(self._status_lbl, stretch=1)
 
         cwd_lbl = QLabel(f"Workspace: {self.controller.config.cwd}")
@@ -466,10 +497,7 @@ class WorkspaceWindow(QMainWindow):
                 item.setData(Qt.ItemDataRole.UserRole, str(path))
                 self._wav_list.addItem(item)
 
-        if cfg.embeds_dir.is_dir():
-            self._embeds_status_lbl.setText("Status: ./embeds folder exists")
-        else:
-            self._embeds_status_lbl.setText("Status: Not indexed yet")
+        self.controller.refresh_index_status()
 
     def _on_transcript_item_clicked(self, item: QListWidgetItem) -> None:
         path = Path(item.data(Qt.ItemDataRole.UserRole))
@@ -489,21 +517,76 @@ class WorkspaceWindow(QMainWindow):
         path.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
-    def _on_index_stub_clicked(self) -> None:
-        self._status_lbl.setText(
-            "Indexing is scaffolded for Phase 5 — transcripts are safely saved in ./transcripts/."
-        )
+    def _on_index_clicked(self) -> None:
+        self._index_btn.setEnabled(False)
+        self._index_btn.setText("Indexing...")
+        self._embeds_status_lbl.setText("Indexing transcripts...")
+        self.controller.start_indexing()
 
-    def _on_ask_stub_clicked(self) -> None:
-        q = self._question_input.text().strip() or "(no query entered)"
-        top_k = self._topk_combo.currentData()
-        self._answer_view.setPlainText(
-            f"[LanceDB Search Placeholder — No LLM]\n"
-            f"Query: {q}\n"
-            f"Limit: Top {top_k} chunks\n\n"
-            "Once manual indexing (./embeds/lancedb) is wired, this will embed your query "
-            "on CPU via fastembed and display the matching transcript chunks with timestamps here."
-        )
+    def _on_index_status_updated(self, status: IndexStatus) -> None:
+        self._open_embeds_btn.setEnabled(status.db_exists)
+        if not status.db_exists:
+            self._embeds_status_lbl.setText(
+                f"Not indexed yet • {status.total_files} transcript(s) ready"
+            )
+            return
+        parts = [f"Indexed {status.indexed_files}/{status.total_files} file(s) ({status.total_chunks} chunks)"]
+        if status.pending_files:
+            parts.append(f"{status.pending_files} pending")
+        if status.removed_files:
+            parts.append(f"{status.removed_files} deleted")
+        self._embeds_status_lbl.setText(" • ".join(parts))
+
+    def _on_index_finished(self, summary: IndexSummary) -> None:
+        self._index_btn.setEnabled(True)
+        self._index_btn.setText(self._index_btn_label)
+
+    def _on_index_failed(self, message: str) -> None:
+        self._index_btn.setEnabled(True)
+        self._index_btn.setText(self._index_btn_label)
+        self._embeds_status_lbl.setText(f"Index error: {message}")
+
+    def _on_search_clicked(self) -> None:
+        query = self._question_input.text().strip()
+        if not query:
+            self._status_lbl.setText("Enter a search topic or question first.")
+            return
+        self._ask_btn.setEnabled(False)
+        self._ask_btn.setText("Searching...")
+        top_k = int(self._topk_combo.currentData() or 5)
+        self.controller.start_search(query, top_k=top_k)
+
+    def _on_search_finished(self, query: str, results: list[SearchResult]) -> None:
+        self._ask_btn.setEnabled(True)
+        self._ask_btn.setText("Search Notes")
+        if not results:
+            self._copy_results_btn.setEnabled(False)
+            self._answer_view.setPlainText(
+                f"Nothing matched for: '{query}'.\n"
+            )
+            return
+
+        blocks: list[str] = []
+        for idx, res in enumerate(results, start=1):
+            header = (
+                f"#{idx}  [{res.source_file} @ {res.start_timestamp} – {res.end_timestamp}]"
+                f"  (score: {res.score:.2f})"
+            )
+            blocks.append(f"{header}\n{res.text}")
+        self._answer_view.setPlainText(("\n" + ("-" * 60) + "\n").join(blocks))
+        self._copy_results_btn.setEnabled(True)
+
+    def _on_search_failed(self, message: str) -> None:
+        self._ask_btn.setEnabled(True)
+        self._ask_btn.setText("Search Notes")
+        self._copy_results_btn.setEnabled(False)
+        self._answer_view.setPlainText(f"Search error: {message}")
+
+    def _copy_search_results(self) -> None:
+        text = self._answer_view.toPlainText().strip()
+        if text:
+            QApplication.clipboard().setText(text)
+            self._status_lbl.setText("Copied search results to clipboard.")
 
     def allow_close_and_close(self) -> None:
         self._allow_close = True
