@@ -165,6 +165,7 @@ def _batch_worker_main(
             language="en",
             beam_size=3,
             vad_filter=True,
+            condition_on_previous_text=False,
         )
         duration = float(getattr(info, "duration", duration) or duration)
         for seg in segments:
