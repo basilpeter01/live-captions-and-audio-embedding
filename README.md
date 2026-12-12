@@ -4,17 +4,17 @@ A desktop utility for Linux that captures system audio via PipeWire, transcribes
 
 ## Project Overview
 
-Audio Embedder was built to make reviewing recorded lectures and study sessions easier without uploading audio or notes to external cloud services. It runs as a small floating window on the desktop that can expand into a full workspace window, recording system audio output to `.wav` files and generating timestamped `.txt` transcripts either live or in batch after recording stops. Once transcripts are saved, they can be manually indexed using local embeddings so specific topics can be searched by meaning rather than exact keywords.
+Audio Embedder was built to make reviewing recorded lectures and study sessions easier without uploading audio or notes to external cloud services. It runs as a small floating window on the desktop that can expand into a full workspace window, recording system audio output to `.wav` files and generating timestamped `.txt` transcripts either live or in batch after recording stops. Once transcripts are saved, they can be manually indexed into a local RAG (Retrieval-Augmented Generation) pipeline using embeddings and LanceDB so specific topics can be searched by meaning rather than exact keywords.
 
 ## Features
 
-- **Floating Window & Caption Overlay**: Compact always-on-top X11 window for starting, stopping, and monitoring recordings, along with an optional live caption bar.
+- **Floating Window & Caption Overlay**: Always-on-top X11 window for starting, stopping, and monitoring recordings, along with an optional live caption bar.
 - **Expanded Workspace Window**: Full window view for naming recordings, switching between Live and Batch transcription modes, viewing transcripts, triggering manual indexing, and searching indexed chunks.
 - **System Audio Capture**: Records desktop audio output directly from the default PipeWire sink monitor (`16 kHz`, mono WAV) without needing a microphone loopback.
 - **Live & Batch Transcription**:
   - **Live mode**: Uses RMS silence detection to split audio into `2.5s–7.5s` chunks and streams timestamped lines as the lecture runs (`distil-small.en`).
   - **Batch mode**: Records the full session first and transcribes the complete `.wav` file afterward (`distil-medium.en`).
-- **Manual Vector Indexing & Search**: Chunks timestamped transcripts with line overlap, generates embeddings on the CPU, and stores them in `./embeds/lancedb`.
+- **Local RAG Indexing & Search**: Chunks timestamped transcripts with line overlap, generates embeddings on the CPU, and stores them in `./embeds/lancedb` for semantic retrieval.
 - **SHA-256 Change Detection**: Tracks a SHA-256 hash for every transcript in `./embeds/manifest.json` so re-indexing skips unchanged files, updates modified ones, and removes deleted files from LanceDB.
 - **CLI Subcommands**: Supports `audio-embedder index` and `audio-embedder search "<query>"` for running indexing and retrieval directly from the terminal.
 
@@ -115,7 +115,7 @@ Default settings (models, chunking bounds, and minimum similarity score `0.65`) 
 
 - **X11 Windowing Assumption**: The floating pill and caption bar rely on X11 window flags and `libxcb-cursor0`; native Wayland sessions are not directly supported without XWayland.
 - **Hardware & Audio Stack Coupling**: Default configuration is tuned for an RTX 3050 (4 GB VRAM) with CUDA (`int8_float16`) and PipeWire (`pw-record`/`pactl`), so CPU-only or non-NVIDIA machines require switching `device` and `compute_type` in `src/audio_embedder/config.py` and do not get GPU acceleration out of the box.
-- **Retrieval Only (No Answer Synthesis)**: Search currently returns matching transcript chunks and timestamps rather than generating summarized answers. Adding an optional local LLM step or exporting matched excerpts directly to Markdown study notes would be a practical next step.
+- **Retrieval-Only RAG (No Answer Synthesis)**: The RAG pipeline currently handles chunking, embedding, and vector retrieval—returning matching transcript chunks and timestamps rather than generating summarized answers. Adding an optional local LLM step or exporting matched excerpts directly to Markdown study notes would be a practical next step.
 
 ## License & Acknowledgments
 
