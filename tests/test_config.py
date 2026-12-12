@@ -13,8 +13,8 @@ from audio_embedder.config import (
 def test_sanitize_recording_name_custom_and_fallback() -> None:
     fixed = datetime(2026, 12, 8, 14, 30, 5)
     assert sanitize_recording_name("  CS101: Graphs / Trees! ", now=fixed) == "CS101_Graphs_Trees"
-    assert sanitize_recording_name("", now=fixed) == "2026-12-08_14-30-05_lecture"
-    assert sanitize_recording_name("...", now=fixed) == "2026-12-08_14-30-05_lecture"
+    assert sanitize_recording_name("", now=fixed) == "2026-12-08_14-30-05"
+    assert sanitize_recording_name("...", now=fixed) == "2026-12-08_14-30-05"
 
 
 def test_unique_base_name_avoids_collisions(tmp_path: Path) -> None:

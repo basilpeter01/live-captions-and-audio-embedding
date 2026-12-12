@@ -70,9 +70,10 @@ class TranscriptWriter:
         if not self.path.exists():
             return
         content = self.path.read_text(encoding="utf-8")
-        marker = "\n" + ("-" * 60) + "\n\n"
+        marker = "\n" + ("-" * 60) + "\n"
         if marker in content:
             _, body = content.split(marker, 1)
+            body = body.lstrip("\n")
         else:
             body = content
         header = self._build_header(format_timestamp(duration_sec))

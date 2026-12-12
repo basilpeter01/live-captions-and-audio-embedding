@@ -25,7 +25,7 @@ def sanitize_recording_name(raw_name: str, now: datetime | None = None) -> str:
     if cleaned:
         return cleaned[:80]
     stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
-    return f"{stamp}_lecture"
+    return stamp
 
 
 def unique_base_name(
@@ -63,6 +63,13 @@ class AppConfig:
     live_max_chunk_sec: float = 7.5
     live_silence_sec: float = 0.55
     live_silence_rms: float = 220.0
+
+    # Manual CPU embeddings + LanceDB settings
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_cache_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "fastembed")
+    rag_chunk_max_chars: int = 700
+    rag_chunk_overlap_lines: int = 1
+    rag_min_score: float = 0.65
 
     @property
     def recordings_dir(self) -> Path:
