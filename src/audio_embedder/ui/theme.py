@@ -40,23 +40,23 @@ QLabel#MutedLabel {
 }
 
 QLabel#VramBadgeIdle {
-    background-color: rgba(35, 134, 54, 45);
-    border: 1px solid #2ea043;
-    border-radius: 10px;
-    padding: 3px 10px;
+    background-color: rgba(46, 160, 67, 26);
+    border: none;
+    border-radius: 6px;
+    padding: 4px 10px;
     color: #7ee787;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
 }
 
 QLabel#VramBadgeActive {
-    background-color: rgba(210, 153, 34, 45);
-    border: 1px solid #d29922;
-    border-radius: 10px;
-    padding: 3px 10px;
+    background-color: rgba(210, 153, 34, 30);
+    border: none;
+    border-radius: 6px;
+    padding: 4px 10px;
     color: #f2cc60;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
 }
 
 QLineEdit, QComboBox, QTextEdit, QPlainTextEdit, QListWidget {
@@ -97,6 +97,48 @@ QPushButton#PrimaryBtn {
 
 QPushButton#PrimaryBtn:hover {
     background-color: #388bfd;
+}
+
+QPushButton#FullScreenBtn {
+    background-color: rgba(56, 139, 253, 24);
+    border-color: #2f6feb;
+    color: #79c0ff;
+}
+
+QPushButton#FullScreenBtn:hover {
+    background-color: rgba(56, 139, 253, 45);
+    border-color: #58a6ff;
+    color: #cae8ff;
+}
+
+QPushButton#FullScreenBtn:checked {
+    background-color: rgba(56, 139, 253, 72);
+    border-color: #79c0ff;
+    color: #ffffff;
+}
+
+QPushButton#FloatingBtn {
+    background-color: rgba(56, 139, 253, 24);
+    border-color: #2f6feb;
+    color: #79c0ff;
+}
+
+QPushButton#FloatingBtn:hover {
+    background-color: rgba(56, 139, 253, 45);
+    border-color: #58a6ff;
+    color: #cae8ff;
+}
+
+QPushButton#QuitBtn {
+    background-color: rgba(248, 81, 73, 24);
+    border-color: #da3633;
+    color: #ffa198;
+}
+
+QPushButton#QuitBtn:hover {
+    background-color: rgba(248, 81, 73, 48);
+    border-color: #f85149;
+    color: #ffffff;
 }
 
 QPushButton#RecordBtn {
