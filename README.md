@@ -82,7 +82,7 @@ Audio Embedder anchors its output directories to the current working directory (
 
 - `./recordings/` — Raw `.wav` audio files
 - `./transcripts/` — Timestamped `.txt` transcripts
-- `./embeds/lancedb/` — Local vector database (only created when you run indexing)
+- `./embeds/lancedb/` — Portable local vector database (only created when you run indexing; the `./embeds/` folder can be copied or shared with `./transcripts/`)
 
 Run the GUI from whichever course or project folder you want to store your notes in:
 
@@ -102,10 +102,20 @@ audio-embedder search "binary search tree" --top-k 5
 
 Default settings (models, chunking bounds, and minimum similarity score `0.65`) are defined in `AppConfig` inside `src/audio_embedder/config.py`.
 
+## Models Used
+
+| Model | Source / Runtime | Role |
+| :--- | :--- | :--- |
+| `distil-small.en` | Systran CTranslate2 (via `faster-whisper`) | Default live-mode transcription on CUDA (`int8_float16`) |
+| `distil-medium.en` | Systran CTranslate2 (via `faster-whisper`) | Default batch-mode transcription on CUDA (`int8_float16`) |
+| `distil-large-v3` *(optional)* | Systran CTranslate2 (via `faster-whisper`) | Optional high-accuracy batch-mode model selectable in the workspace UI |
+| `Silero VAD` | Built into `faster-whisper` (`vad_filter=True`) | Filters out silence/non-speech before Whisper inference |
+| `BAAI/bge-small-en-v1.5` | BAAI (via `fastembed`, cached in `~/.cache/fastembed`) | CPU embeddings for transcript chunks and search queries |
+
 ## How It Works
 
 1. **Audio Capture**: When a recording starts, `SessionController` spawns `pw-record` against the active PipeWire sink monitor and writes a `16 kHz` mono `.wav` file to `./recordings/`.
-2. **Transcription Worker**: A separate subprocess runs `faster-whisper` on CUDA (`int8_float16`) so GPU model loading and inference do not block the PySide6 UI thread.
+2. **Transcription Worker**: A separate subprocess runs `faster-whisper` on CUDA (`int8_float16`) so GPU model loading and inference do not block the PySide6 UI thread, and exiting the subprocess frees all VRAM when recording stops.
    - In **Live** mode, an RMS energy gate (`live_silence_rms`, `live_silence_sec`) cuts audio into short segments between `2.5s` and `7.5s`, sending each segment to the worker and appending timestamped lines to `./transcripts/<name>.txt` and the caption bar.
    - In **Batch** mode, the worker transcribes the complete `.wav` file after recording stops.
 3. **Hashing, Chunking & Indexing**: Triggering **Index** (via the workspace UI or `audio-embedder index`) computes a SHA-256 hash of each file in `./transcripts/*.txt` and compares it against `./embeds/manifest.json`. Unchanged files are skipped, deleted files are purged from the database, and new or edited files are split into overlapping chunks (up to `700` characters with `1` overlapping line), embedded on the CPU with `BAAI/bge-small-en-v1.5`, and written to `./embeds/lancedb`.
