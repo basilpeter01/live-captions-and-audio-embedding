@@ -1,0 +1,114 @@
+# Audio Embedder
+
+A desktop X11 utility for Linux that captures system audio via PipeWire, transcribes lectures locally with `faster-whisper`, and indexes transcripts into a local LanceDB vector store for search.
+
+## Project Overview
+
+Audio Embedder was built to make reviewing recorded lectures and study sessions easier without uploading audio or notes to external cloud services. It runs as a small floating pill on the desktop that can expand into a full workspace window, recording system audio output to `.wav` files and generating timestamped `.txt` transcripts either live or in batch after recording stops. Once transcripts are saved, they can be manually indexed on the CPU using local embeddings so specific topics can be searched by meaning rather than exact keywords.
+
+## Features
+
+- **Floating Pill & Caption Overlay**: Compact always-on-top X11 pill for starting, stopping, and monitoring recordings, paired with an optional live caption bar.
+- **Expanded Workspace Window**: Full window view for naming recordings, switching between Live and Batch transcription modes, viewing transcripts, triggering manual indexing, and searching indexed chunks.
+- **System Audio Capture**: Records desktop audio output directly from the default PipeWire sink monitor (`16 kHz`, mono WAV) without needing a microphone loopback.
+- **Live & Batch Transcription**:
+  - **Live mode**: Uses RMS silence detection to split audio into `2.5s–7.5s` chunks and streams timestamped lines as the lecture runs (`distil-small.en`).
+  - **Batch mode**: Records the full session first and transcribes the complete `.wav` file afterward (`distil-medium.en`).
+- **Manual Vector Indexing & Search**: Chunks timestamped transcripts with line overlap, generates embeddings on the CPU, and stores them in `./embeds/lancedb`.
+- **CLI Subcommands**: Supports `audio-embedder index` and `audio-embedder search "<query>"` for running indexing and retrieval directly from the terminal.
+
+## Tech Stack
+
+| Layer | Tool / Library | Purpose |
+| :--- | :--- | :--- |
+| **Language & Runtime** | Python 3.11+ | Core application and CLI |
+| **GUI Framework** | PySide6 (`>=6.7.0`) | Floating pill, caption bar, and workspace window on X11 |
+| **Audio Capture** | PipeWire (`pw-record`, `pactl`) | Capturing default sink monitor audio at 16 kHz mono |
+| **Speech-to-Text** | `faster-whisper` (`>=1.1.0`), CUDA (`int8_float16`) | Subprocess Whisper transcription (`distil-small.en` / `distil-medium.en`) |
+| **Embeddings** | `fastembed` (`>=0.4.0`, `BAAI/bge-small-en-v1.5`) | Local CPU text embedding generation |
+| **Vector Database** | `lancedb` (`>=0.15.0`) | Local vector storage and similarity search |
+| **Testing** | `pytest` (`>=8.0.0`) | Unit tests for config, capture, VAD/chunking, writer, and store |
+
+## Getting Started
+
+### Prerequisites
+
+- **OS**: Linux running X11 (or XWayland with `QT_QPA_PLATFORM=xcb`)
+- **System Packages**:
+  - PipeWire (`pw-record`, `pactl`)
+  - `libxcb-cursor0` (required by Qt 6.5+ on X11):
+    ```bash
+    sudo apt update && sudo apt install -y libxcb-cursor0
+    ```
+- **GPU**: NVIDIA GPU with CUDA 12 runtime libraries (`nvidia-cublas-cu12` and `nvidia-cudnn-cu12` are included in Python dependencies)
+- **Python**: 3.11 or newer
+
+### Installation
+
+1. Clone the repository and move into the project directory:
+   ```bash
+   git clone <repository-url>
+   cd audio-embedder
+   ```
+
+2. Create and activate a virtual environment:
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   ```
+
+3. Install the package and development dependencies:
+   ```bash
+   pip install -e ".[dev]"
+   ```
+
+4. Run the test suite to verify the installation:
+   ```bash
+   pytest
+   ```
+
+### Configuration & Usage
+
+Audio Embedder anchors its output directories to the current working directory (`cwd`) where you launch it:
+
+- `./recordings/` — Raw `.wav` audio files
+- `./transcripts/` — Timestamped `.txt` transcripts
+- `./embeds/lancedb/` — Local vector database (only created when you run indexing)
+
+Run the GUI from whichever course or project folder you want to store your notes in:
+
+```bash
+audio-embedder
+```
+
+Or run indexing and search from the CLI in that same folder:
+
+```bash
+# Index all transcripts in ./transcripts/
+audio-embedder index
+
+# Search indexed chunks
+audio-embedder search "binary search tree" --top-k 5
+```
+
+Default settings (models, chunking bounds, and minimum similarity score `0.65`) are defined in `AppConfig` inside `src/audio_embedder/config.py`.
+
+## How It Works
+
+1. **Audio Capture**: When a recording starts, `SessionController` spawns `pw-record` against the active PipeWire sink monitor and writes a `16 kHz` mono `.wav` file to `./recordings/`.
+2. **Transcription Worker**: A separate subprocess runs `faster-whisper` on CUDA (`int8_float16`) so GPU model loading and inference do not block the PySide6 UI thread.
+   - In **Live** mode, an RMS energy gate (`live_silence_rms`, `live_silence_sec`) cuts audio into short segments between `2.5s` and `7.5s`, sending each segment to the worker and appending timestamped lines to `./transcripts/<name>.txt` and the caption bar.
+   - In **Batch** mode, the worker transcribes the complete `.wav` file after recording stops.
+3. **Chunking & Indexing**: Triggering **Index** (via the workspace UI or `audio-embedder index`) reads `./transcripts/*.txt`, splits lines into overlapping chunks (up to `700` characters with `1` overlapping line), embeds them on the CPU with `BAAI/bge-small-en-v1.5`, and upserts them into `./embeds/lancedb`, skipping unchanged files and removing deleted ones.
+4. **Vector Search**: Queries are embedded with the same model and matched against LanceDB, returning the top chunks above the similarity threshold along with their source filename and timestamp range.
+
+## Known Limitations & Future Improvements
+
+- **X11 Windowing Assumption**: The floating pill and caption bar rely on X11 window flags and `libxcb-cursor0`; native Wayland sessions are not directly supported without XWayland.
+- **Hardware & Audio Stack Coupling**: Default configuration assumes PipeWire (`pw-record`/`pactl`) and an NVIDIA CUDA GPU (`int8_float16`), which limits out-of-the-box portability on CPU-only laptops or non-PipeWire setups.
+- **Retrieval Only (No Answer Synthesis)**: Search currently returns matching transcript chunks and timestamps rather than generating summarized answers. Adding an optional local LLM step or exporting matched excerpts directly to Markdown study notes would be a practical next step.
+
+## License & Acknowledgments
+
+This project is open source for educational and personal use. Built with [PySide6](https://doc.qt.io/qtforpython-6/), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [fastembed](https://github.com/qdrant/fastembed), and [LanceDB](https://lancedb.com/).
+
