@@ -104,7 +104,7 @@ class WorkspaceWindow(QMainWindow):
         self._fullscreen_btn.toggled.connect(self._toggle_fullscreen)
         row.addWidget(self._fullscreen_btn)
 
-        self._collapse_btn = QPushButton("⤡ Floating Pill")
+        self._collapse_btn = QPushButton("⤡ Floating Window")
         self._collapse_btn.setObjectName("PrimaryBtn")
         self._collapse_btn.clicked.connect(self.collapse_requested.emit)
         row.addWidget(self._collapse_btn)
@@ -259,7 +259,7 @@ class WorkspaceWindow(QMainWindow):
         self._txt_list = QListWidget()
         self._txt_list.itemClicked.connect(self._on_transcript_item_clicked)
         txt_layout.addWidget(self._txt_list)
-        tabs.addTab(txt_tab, "./transcripts (.txt)")
+        tabs.addTab(txt_tab, "Transcripts (.txt)")
 
         # Recordings tab
         wav_tab = QWidget()
@@ -271,7 +271,7 @@ class WorkspaceWindow(QMainWindow):
         self._retranscribe_btn.setObjectName("PrimaryBtn")
         self._retranscribe_btn.clicked.connect(self._transcribe_selected_wav)
         wav_layout.addWidget(self._retranscribe_btn)
-        tabs.addTab(wav_tab, "./recordings (.wav)")
+        tabs.addTab(wav_tab, "Recordings (.wav)")
 
         self._transcript_view = QPlainTextEdit()
         self._transcript_view.setReadOnly(True)
