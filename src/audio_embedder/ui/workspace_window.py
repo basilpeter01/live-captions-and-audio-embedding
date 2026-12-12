@@ -86,30 +86,42 @@ class WorkspaceWindow(QMainWindow):
         row.setContentsMargins(14, 10, 14, 10)
         row.setSpacing(10)
 
-        title = QLabel("Audio Embedder Workspace")
+        title = QLabel("Audio & RAG Workspace")
         title.setStyleSheet("font-size: 17px; font-weight: 700; color: #f0f6fc;")
         row.addWidget(title)
 
         subtitle = QLabel("X11 • PipeWire • faster-whisper")
         subtitle.setObjectName("MutedLabel")
         row.addWidget(subtitle)
-        row.addStretch(1)
 
-        self._vram_badge = QLabel("Whisper GPU: Idle (0 MB VRAM)")
+        self._vram_badge = QLabel("Whisper GPU: Idle (0 MB)")
         self._vram_badge.setObjectName("VramBadgeIdle")
         row.addWidget(self._vram_badge)
 
+        row.addStretch(1)
+
         self._fullscreen_btn = QPushButton("⛶ Full Screen")
+        self._fullscreen_btn.setObjectName("FullScreenBtn")
         self._fullscreen_btn.setCheckable(True)
         self._fullscreen_btn.toggled.connect(self._toggle_fullscreen)
-        row.addWidget(self._fullscreen_btn)
 
         self._collapse_btn = QPushButton("⤡ Floating Window")
-        self._collapse_btn.setObjectName("PrimaryBtn")
+        self._collapse_btn.setObjectName("FloatingBtn")
         self._collapse_btn.clicked.connect(self.collapse_requested.emit)
+
+        btn_w = max(
+            self._fullscreen_btn.sizeHint().width(),
+            self._collapse_btn.sizeHint().width(),
+            152,
+        )
+        self._fullscreen_btn.setFixedWidth(btn_w)
+        self._collapse_btn.setFixedWidth(btn_w)
+
+        row.addWidget(self._fullscreen_btn)
         row.addWidget(self._collapse_btn)
 
         exit_btn = QPushButton("✕ Quit")
+        exit_btn.setObjectName("QuitBtn")
         exit_btn.clicked.connect(self.close_requested.emit)
         row.addWidget(exit_btn)
 
@@ -152,13 +164,13 @@ class WorkspaceWindow(QMainWindow):
         top.addWidget(hdr)
         top.addStretch(1)
 
-        self._live_btn = QPushButton("Live Mode (distil-small.en)")
+        self._live_btn = QPushButton("Live Mode")
         self._live_btn.setObjectName("ModeBtn")
         self._live_btn.setCheckable(True)
         self._live_btn.setChecked(True)
         self._live_btn.clicked.connect(lambda: self.controller.set_mode(CaptureMode.LIVE))
 
-        self._batch_btn = QPushButton("Batch Mode (Record → Transcribe)")
+        self._batch_btn = QPushButton("Batch Mode")
         self._batch_btn.setObjectName("ModeBtn")
         self._batch_btn.setCheckable(True)
         self._batch_btn.clicked.connect(lambda: self.controller.set_mode(CaptureMode.BATCH))
@@ -176,21 +188,21 @@ class WorkspaceWindow(QMainWindow):
         form_row.setSpacing(10)
 
         name_col = QVBoxLayout()
-        name_lbl = QLabel("Recording Name (optional)")
+        name_lbl = QLabel("Recording Name")
         name_lbl.setObjectName("MutedLabel")
         self._name_input = QLineEdit()
-        self._name_input.setPlaceholderText("Leave blank for auto timestamp (YYYY-MM-DD_HH-MM-SS)")
+        self._name_input.setPlaceholderText("Name the recording, leave blank for (YYYY-MM-DD_HH-MM-SS)")
         self._name_input.textChanged.connect(self.controller.set_recording_name)
         name_col.addWidget(name_lbl)
         name_col.addWidget(self._name_input)
         form_row.addLayout(name_col, stretch=2)
 
         model_col = QVBoxLayout()
-        model_lbl = QLabel("Batch Whisper Model (int8_float16)")
+        model_lbl = QLabel("Batch Whisper Model:")
         model_lbl.setObjectName("MutedLabel")
         self._batch_model_combo = QComboBox()
         self._batch_model_combo.addItem("distil-medium.en (Default • ~1.3–1.8 GB)", "distil-medium.en")
-        self._batch_model_combo.addItem("distil-large-v3 (High Accuracy • ~1.8–2.2 GB)", "distil-large-v3")
+        self._batch_model_combo.addItem("distil-large-v3 (Higher Accuracy • ~1.8–2.2 GB)", "distil-large-v3")
         self._batch_model_combo.currentIndexChanged.connect(self._on_batch_model_changed)
         model_col.addWidget(model_lbl)
         model_col.addWidget(self._batch_model_combo)
@@ -267,7 +279,7 @@ class WorkspaceWindow(QMainWindow):
         wav_layout.setContentsMargins(4, 6, 4, 4)
         self._wav_list = QListWidget()
         wav_layout.addWidget(self._wav_list)
-        self._retranscribe_btn = QPushButton("Transcribe Selected .wav (Batch)")
+        self._retranscribe_btn = QPushButton("Transcribe Selected .wav file")
         self._retranscribe_btn.setObjectName("PrimaryBtn")
         self._retranscribe_btn.clicked.connect(self._transcribe_selected_wav)
         wav_layout.addWidget(self._retranscribe_btn)
@@ -276,7 +288,7 @@ class WorkspaceWindow(QMainWindow):
         self._transcript_view = QPlainTextEdit()
         self._transcript_view.setReadOnly(True)
         self._transcript_view.setPlaceholderText(
-            "Timestamped transcript output will appear here live or after Batch transcription..."
+            "Timestamped transcript output will appear here after transcription..."
         )
 
         content_split.addWidget(tabs)
@@ -294,12 +306,12 @@ class WorkspaceWindow(QMainWindow):
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(8)
 
-        hdr = QLabel("Knowledge Indexing (./embeds)")
+        hdr = QLabel("Knowledge Indexing (embeddings)")
         hdr.setObjectName("SectionTitle")
         layout.addWidget(hdr)
 
         info = QLabel(
-            "Indexing via (BAAI/bge-small-en-v1.5) → Db\n"
+            "Embedding model (BAAI/bge-small-en-v1.5)\n"
         )
         info.setObjectName("MutedLabel")
         info.setWordWrap(True)
@@ -336,7 +348,7 @@ class WorkspaceWindow(QMainWindow):
         layout.setSpacing(8)
 
         hdr_row = QHBoxLayout()
-        hdr = QLabel("Ask Notes (Vector Search)")
+        hdr = QLabel("Search VectorDB")
         hdr.setObjectName("SectionTitle")
         hdr_row.addWidget(hdr)
         hdr_row.addStretch(1)
@@ -348,7 +360,7 @@ class WorkspaceWindow(QMainWindow):
         layout.addLayout(hdr_row)
 
         hint = QLabel(
-            "Searches DB locally"
+            "Semantic Search on the DB"
         )
         hint.setObjectName("MutedLabel")
         hint.setWordWrap(True)
@@ -356,7 +368,7 @@ class WorkspaceWindow(QMainWindow):
 
         ask_row = QHBoxLayout()
         self._question_input = QLineEdit()
-        self._question_input.setPlaceholderText("Search your lecture notes by topic or question...")
+        self._question_input.setPlaceholderText("Search here...")
         self._question_input.returnPressed.connect(self._on_search_clicked)
         ask_row.addWidget(self._question_input, stretch=1)
 
@@ -367,7 +379,7 @@ class WorkspaceWindow(QMainWindow):
         self._topk_combo.setCurrentIndex(1)
         ask_row.addWidget(self._topk_combo)
 
-        self._ask_btn = QPushButton("Search Notes")
+        self._ask_btn = QPushButton("Search")
         self._ask_btn.setObjectName("PrimaryBtn")
         self._ask_btn.setMinimumWidth(self._ask_btn.sizeHint().width() + 8)
         self._ask_btn.clicked.connect(self._on_search_clicked)
@@ -377,7 +389,7 @@ class WorkspaceWindow(QMainWindow):
         self._answer_view = QPlainTextEdit()
         self._answer_view.setReadOnly(True)
         self._answer_view.setPlaceholderText(
-            "Run 'Index Transcripts Now' once, then search your notes here..."
+            "Search results will be shown here..."
         )
         layout.addWidget(self._answer_view, stretch=1)
 
@@ -508,7 +520,7 @@ class WorkspaceWindow(QMainWindow):
     def _transcribe_selected_wav(self) -> None:
         item = self._wav_list.currentItem()
         if item is None:
-            self._status_lbl.setText("Select a .wav recording from ./recordings first.")
+            self._status_lbl.setText("Select a .wav recording from recordings first.")
             return
         wav_path = Path(item.data(Qt.ItemDataRole.UserRole))
         self.controller.start_batch_transcription(wav_path)
@@ -558,7 +570,7 @@ class WorkspaceWindow(QMainWindow):
 
     def _on_search_finished(self, query: str, results: list[SearchResult]) -> None:
         self._ask_btn.setEnabled(True)
-        self._ask_btn.setText("Search Notes")
+        self._ask_btn.setText("Search")
         if not results:
             self._copy_results_btn.setEnabled(False)
             self._answer_view.setPlainText(
@@ -578,7 +590,7 @@ class WorkspaceWindow(QMainWindow):
 
     def _on_search_failed(self, message: str) -> None:
         self._ask_btn.setEnabled(True)
-        self._ask_btn.setText("Search Notes")
+        self._ask_btn.setText("Search")
         self._copy_results_btn.setEnabled(False)
         self._answer_view.setPlainText(f"Search error: {message}")
 
@@ -586,7 +598,7 @@ class WorkspaceWindow(QMainWindow):
         text = self._answer_view.toPlainText().strip()
         if text:
             QApplication.clipboard().setText(text)
-            self._status_lbl.setText("Copied search results to clipboard.")
+            self._status_lbl.setText("Copied results to clipboard.")
 
     def allow_close_and_close(self) -> None:
         self._allow_close = True
