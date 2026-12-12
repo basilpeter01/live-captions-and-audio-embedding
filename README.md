@@ -1,4 +1,4 @@
-# Audio Embedder
+# Live Captions and Audio Embedding
 
 A desktop utility for Linux that captures system audio via PipeWire, transcribes lectures locally with `faster-whisper`, and indexes transcripts into a local LanceDB vector store for search.
 
