@@ -6,7 +6,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 from audio_embedder.audio.capture import AudioSink, PipeWireCapture, list_audio_sinks
 from audio_embedder.audio.vad import LiveChunker
@@ -16,8 +16,54 @@ from audio_embedder.config import (
     sanitize_recording_name,
     unique_base_name,
 )
+from audio_embedder.rag.store import IndexStatus, IndexSummary, SearchResult, VectorStore
 from audio_embedder.transcribe.worker import WhisperProcessHandle
 from audio_embedder.transcribe.writer import TranscriptWriter, format_timestamp
+
+
+class _IndexWorkerThread(QThread):
+    progress = Signal(str)
+    completed = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, store: VectorStore, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.store = store
+
+    def run(self) -> None:
+        try:
+            summary = self.store.index_transcripts(on_progress=self.progress.emit)
+            self.completed.emit(summary)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class _SearchWorkerThread(QThread):
+    completed = Signal(str, list)
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        store: VectorStore,
+        query: str,
+        top_k: int,
+        min_score: float,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.store = store
+        self.query = query
+        self.top_k = top_k
+        self.min_score = min_score
+
+    def run(self) -> None:
+        try:
+            results = self.store.search(
+                self.query, top_k=self.top_k, min_score=self.min_score
+            )
+            self.completed.emit(self.query, results)
+        except Exception as exc:
+            self.failed.emit(str(exc))
 
 
 class SessionController(QObject):
@@ -33,10 +79,23 @@ class SessionController(QObject):
     library_updated = Signal()
     sinks_updated = Signal(list)  # list[AudioSink]
     status_message = Signal(str)
+    index_status_updated = Signal(object)  # IndexStatus
+    index_finished = Signal(object)  # IndexSummary
+    index_failed = Signal(str)
+    search_finished = Signal(str, list)  # query, list[SearchResult]
+    search_failed = Signal(str)
 
     def __init__(self, config: AppConfig | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.config = config or AppConfig()
+        self.vector_store = VectorStore(
+            transcripts_dir=self.config.transcripts_dir,
+            embeds_dir=self.config.embeds_dir,
+            model_name=self.config.embedding_model,
+            cache_dir=self.config.embedding_cache_dir,
+            max_chars=self.config.rag_chunk_max_chars,
+            overlap_lines=self.config.rag_chunk_overlap_lines,
+        )
         self.mode: CaptureMode = CaptureMode.LIVE
         self.recording_name: str = ""
         self.selected_sink: str | None = None
@@ -52,6 +111,8 @@ class SessionController(QObject):
         self._draining_live: bool = False
         self._pcm_lock = threading.Lock()
         self._latest_rms = 0.0
+        self._index_thread: _IndexWorkerThread | None = None
+        self._search_thread: _SearchWorkerThread | None = None
 
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(120)
@@ -64,6 +125,64 @@ class SessionController(QObject):
     def refresh_sinks(self) -> None:
         sinks: list[AudioSink] = list_audio_sinks()
         self.sinks_updated.emit(sinks)
+
+    def refresh_index_status(self) -> IndexStatus:
+        status = self.vector_store.get_status()
+        self.index_status_updated.emit(status)
+        return status
+
+    def start_indexing(self) -> None:
+        if self._index_thread is not None and self._index_thread.isRunning():
+            return
+        self.status_message.emit("Starting manual CPU indexing into ./embeds/lancedb...")
+        thread = _IndexWorkerThread(self.vector_store, self)
+        thread.progress.connect(self.status_message.emit)
+        thread.completed.connect(self._on_index_completed)
+        thread.failed.connect(self._on_index_failed)
+        thread.finished.connect(thread.deleteLater)
+        self._index_thread = thread
+        thread.start()
+
+    def _on_index_completed(self, summary: IndexSummary) -> None:
+        self._index_thread = None
+        self.refresh_index_status()
+        self.index_finished.emit(summary)
+        self.status_message.emit(
+            f"Indexed {summary.indexed_files} file(s) (+{summary.added_chunks} chunks, "
+            f"{summary.total_chunks} total in ./embeds/lancedb)."
+        )
+
+    def _on_index_failed(self, message: str) -> None:
+        self._index_thread = None
+        self.index_failed.emit(message)
+        self.status_message.emit(f"Indexing failed: {message}")
+
+    def start_search(self, query: str, top_k: int = 5) -> None:
+        cleaned = query.strip()
+        if not cleaned:
+            self.search_failed.emit("Enter a search query first.")
+            return
+        if self._search_thread is not None and self._search_thread.isRunning():
+            return
+        self.status_message.emit(f"Searching ./embeds/lancedb for '{cleaned}'...")
+        thread = _SearchWorkerThread(
+            self.vector_store, cleaned, top_k, self.config.rag_min_score, self
+        )
+        thread.completed.connect(self._on_search_completed)
+        thread.failed.connect(self._on_search_failed)
+        thread.finished.connect(thread.deleteLater)
+        self._search_thread = thread
+        thread.start()
+
+    def _on_search_completed(self, query: str, results: list[SearchResult]) -> None:
+        self._search_thread = None
+        self.search_finished.emit(query, results)
+        self.status_message.emit(f"Found {len(results)} matching chunk(s) in ./embeds/lancedb.")
+
+    def _on_search_failed(self, message: str) -> None:
+        self._search_thread = None
+        self.search_failed.emit(message)
+        self.status_message.emit(f"Search failed: {message}")
 
     def set_mode(self, mode: CaptureMode) -> None:
         if self.is_busy:
@@ -318,6 +437,9 @@ class SessionController(QObject):
             self._capture = None
 
         self._worker.stop(timeout=1.5)
+        for bg in (self._index_thread, self._search_thread):
+            if bg is not None and bg.isRunning():
+                bg.wait(2000)
         if self._writer is not None:
             try:
                 self._writer.finalize(self._final_duration_sec)
